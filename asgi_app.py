@@ -48,7 +48,7 @@ for logger_name in ['uvicorn', 'uvicorn.access', 'uvicorn.error']:
 # Suppress noisy httpx/httpcore logs unless in DEBUG mode
 if not DEBUG_MODE:
     # Set all httpx-related loggers to WARNING to suppress INFO/DEBUG spam
-    for logger_name in ['httpx', 'httpcore', 'httpcore.http11', 'httpcore.connection', 
+    for logger_name in ['httpx', 'httpcore', 'httpcore.http11', 'httpcore.connection',
                         'httpcore._async', 'httpcore._sync']:
         logging.getLogger(logger_name).setLevel(logging.WARNING)
 
@@ -165,34 +165,34 @@ def save_activity_state():
     try:
         if not ensure_logs_directory():
             return False
-        
+
         state = {}
         now = datetime.now()
         cutoff_time = now - timedelta(days=ACTIVITY_MAX_AGE_DAYS)
-        
+
         for container in config.get('containers', []):
             vmid = str(container['vmid'])
             last_activity = container.get('last_activity')
-            
+
             if last_activity and last_activity > cutoff_time:
                 state[vmid] = last_activity.isoformat()
-        
+
         json_data = json.dumps(state, indent=2)
         if len(json_data.encode('utf-8')) > ACTIVITY_MAX_FILE_SIZE:
             logger.error(f"Activity state file would exceed size limit ({ACTIVITY_MAX_FILE_SIZE} bytes). Not saving.")
             return False
-        
+
         temp_file = ACTIVITY_FILE + ".tmp"
         with open(temp_file, 'w') as f:
             f.write(json_data)
-        
+
         os.replace(temp_file, ACTIVITY_FILE)
-        
+
         if DEBUG_MODE:
             logger.debug(f"Saved activity state for {len(state)} containers ({len(json_data)} bytes)")
-        
+
         return True
-        
+
     except Exception as e:
         logger.error(f"Failed to save activity state: {e}")
         return False
@@ -203,11 +203,11 @@ def load_activity_state():
     try:
         if not ensure_logs_directory():
             return
-        
+
         if not os.path.exists(ACTIVITY_FILE):
             logger.info("No activity state file found (first run)")
             return
-        
+
         file_size = os.path.getsize(ACTIVITY_FILE)
         if file_size > ACTIVITY_MAX_FILE_SIZE:
             logger.error(f"Activity state file too large ({file_size} bytes). Skipping load.")
@@ -215,43 +215,43 @@ def load_activity_state():
             os.rename(ACTIVITY_FILE, backup_file)
             logger.info(f"Backed up oversized file to {backup_file}")
             return
-        
+
         with open(ACTIVITY_FILE, 'r') as f:
             state = json.load(f)
-        
+
         if not isinstance(state, dict):
             logger.error("Activity state file has invalid format")
             return
-        
+
         now = datetime.now()
         cutoff_time = now - timedelta(days=ACTIVITY_MAX_AGE_DAYS)
         loaded_count = 0
         skipped_count = 0
-        
+
         for container in config.get('containers', []):
             vmid = str(container['vmid'])
             if vmid in state:
                 try:
                     timestamp_str = state[vmid]
                     last_activity = datetime.fromisoformat(timestamp_str)
-                    
+
                     if last_activity > cutoff_time:
                         container['last_activity'] = last_activity
                         loaded_count += 1
-                        
+
                         if DEBUG_MODE:
                             age_minutes = (now - last_activity).total_seconds() / 60
                             logger.debug(f"VMID {vmid}: Restored activity from {age_minutes:.1f} minutes ago")
                     else:
                         skipped_count += 1
                         logger.info(f"VMID {vmid}: Skipped stale activity (older than {ACTIVITY_MAX_AGE_DAYS} days)")
-                
+
                 except (ValueError, TypeError) as e:
                     logger.warning(f"VMID {vmid}: Invalid timestamp format: {e}")
                     continue
-        
+
         logger.info(f"✓ Loaded activity state for {loaded_count} containers ({skipped_count} stale entries skipped)")
-        
+
     except json.JSONDecodeError as e:
         logger.error(f"Activity state file corrupted (JSON error): {e}")
     except Exception as e:
@@ -263,16 +263,16 @@ async def cleanup_old_status_events():
     async with status_lock:
         now = datetime.now()
         hosts_to_remove = []
-        
+
         for host, data in status_events.items():
             last_access = data.get('last_access', now)
             if (now - last_access).total_seconds() > STATUS_EXPIRY_HOURS * 3600:
                 hosts_to_remove.append(host)
-        
+
         for host in hosts_to_remove:
             del status_events[host]
             logger.info(f"Cleaned up old status events for {get_display_name(host)}")
-        
+
         if len(status_events) > MAX_HOSTS:
             sorted_hosts = sorted(
                 status_events.items(),
@@ -292,19 +292,19 @@ async def emit_status_event(host: str, message: str, level: str = "info", elapse
                 "last_access": datetime.now(),
                 "start_time": datetime.now()
             }
-        
+
         event = {
             "timestamp": datetime.now().isoformat(),
             "message": message,
             "level": level
         }
-        
+
         if elapsed_seconds is not None:
             event["elapsed"] = elapsed_seconds
-        
+
         status_events[host]["queue"].append(event)
         status_events[host]["last_access"] = datetime.now()
-    
+
     if DEBUG_MODE:
         logger.debug(f"{get_display_name(host)} SSE: {message}")
 
@@ -319,19 +319,19 @@ def validate_environment_variables():
         'PROXMOX_TOKEN_VALUE': ('token value', r'^[a-f0-9-]+$', True),  # Can use _FILE
         'WAKE_SECRET': ('secret key', None, False)
     }
-    
+
     errors = []
     for var, (description, pattern, allow_file) in required_vars.items():
         value = os.getenv(var)
         file_var = f"{var}_FILE"
         file_path = os.getenv(file_var)
-        
+
         # Check if either direct value or file path exists
         if allow_file and file_path:
             if not os.path.exists(file_path):
                 errors.append(f"  - {file_var} points to non-existent file: {file_path}")
             continue
-        
+
         if not value or not value.strip():
             if allow_file:
                 errors.append(f"  - {var} ({description}) is missing (set {var} or {file_var})")
@@ -339,12 +339,12 @@ def validate_environment_variables():
                 errors.append(f"  - {var} ({description}) is missing")
         elif pattern and not re.match(pattern, value):
             errors.append(f"  - {var} ({description}) has invalid format")
-    
+
     if errors:
         error_msg = "Environment variable validation failed:\n" + "\n".join(errors)
         logger.error(error_msg)
         raise RuntimeError(error_msg)
-    
+
     logger.info("✓ Environment variable validation passed")
 
 
@@ -358,7 +358,7 @@ def get_secret(env_var_name: str, secret_file_env: str = None) -> Optional[str]:
                     return f.read().strip()
             except Exception as e:
                 logger.warning(f"Failed to read secret from {secret_file}: {e}")
-    
+
     # Fallback to direct environment variable
     return os.getenv(env_var_name)
 
@@ -381,16 +381,16 @@ def validate_config(config: dict) -> None:
     for section in required_sections:
         if section not in config:
             raise ValueError(f"Missing required section: {section}")
-    
+
     if not isinstance(config['containers'], list):
         raise ValueError("'containers' must be a list")
-    
+
     for i, container in enumerate(config['containers']):
         if 'vmid' not in container:
             raise ValueError(f"Container {i} missing 'vmid'")
         if 'services' not in container:
             raise ValueError(f"Container {i} missing 'services'")
-        
+
         for j, service in enumerate(container['services']):
             required_service_fields = ['name', 'host', 'port', 'domain']
             for field in required_service_fields:
@@ -407,16 +407,16 @@ CONFIG_FILE = os.getenv('CONFIG_FILE', '/app/config.yaml')
 try:
     with open(CONFIG_FILE, 'r') as f:
         config = yaml.safe_load(f)
-    
+
     config_proxmox = load_proxmox_config()
-    
+
     if 'global' not in config:
         config['global'] = {}
-    
+
     wake_secret = os.getenv('WAKE_SECRET')
     if wake_secret:
         config['global']['wake_secret'] = wake_secret
-    
+
     validate_config(config)
 
 except FileNotFoundError:
@@ -490,7 +490,7 @@ def update_activity(container: dict) -> None:
     global last_activity_log
     now = datetime.now()
     container['last_activity'] = now
-    
+
     vmid = container['vmid']
     idle_minutes = container.get('idle_minutes', config.get('global', {}).get('idle_minutes', 10))
     # Save activity state immediately after each update
@@ -519,18 +519,18 @@ def check_circuit_breaker(vmid: str) -> bool:
     """Check if circuit breaker is open for this container (FIX 5)"""
     if vmid not in container_failures:
         return False
-    
+
     failure_data = container_failures[vmid]
     if not failure_data.get('circuit_open', False):
         return False
-    
+
     last_failure = failure_data.get('last_failure')
     if last_failure and (datetime.now() - last_failure).total_seconds() > CIRCUIT_BREAKER_TIMEOUT:
         logger.info(f"VMID {vmid}: Circuit breaker timeout elapsed, allowing retry")
         failure_data['circuit_open'] = False
         failure_data['count'] = 0
         return False
-    
+
     return True
 
 
@@ -538,10 +538,10 @@ def record_container_failure(vmid: str):
     """Record a container start failure for circuit breaker (FIX 5)"""
     if vmid not in container_failures:
         container_failures[vmid] = {'count': 0, 'last_failure': None, 'circuit_open': False}
-    
+
     container_failures[vmid]['count'] += 1
     container_failures[vmid]['last_failure'] = datetime.now()
-    
+
     if container_failures[vmid]['count'] >= CIRCUIT_BREAKER_THRESHOLD:
         container_failures[vmid]['circuit_open'] = True
         logger.error(
@@ -561,10 +561,10 @@ async def check_container_status(vmid: str, kind: str = "lxc") -> bool:
     """Check if a container is running"""
     node = config_proxmox['node']
     pve_host = config_proxmox['host']
-    
+
     url = f"https://{pve_host}:8006/api2/json/nodes/{node}/{kind}/{vmid}/status/current"
     client = await get_proxmox_client()
-    
+
     try:
         resp = await client.get(url, headers=get_proxmox_headers(), timeout=10)
         resp.raise_for_status()
@@ -581,28 +581,28 @@ async def start_container(vmid: str, kind: str = "lxc", host: str = None) -> boo
         if host:
             await emit_status_event(host, f"Container {vmid} in failure state, not retrying yet", "error")
         return False
-    
+
     node = config_proxmox['node']
     pve_host = config_proxmox['host']
-    
+
     url = f"https://{pve_host}:8006/api2/json/nodes/{node}/{kind}/{vmid}/status/start"
-    
+
     container_start_times[vmid] = datetime.now()
-    
+
     if host:
         await emit_status_event(host, f"Sending start command to container {vmid}...", "info", 0)
-    
+
     client = await get_proxmox_client()
-    
+
     try:
         resp = await client.post(url, headers=get_proxmox_headers(), timeout=30)
         resp.raise_for_status()
         logger.info(f"VMID {vmid}: Container started successfully")
         if host:
             await emit_status_event(host, f"Container {vmid} start command sent successfully", "success")
-        
+
         reset_container_failures(vmid)
-        
+
         # Record activity when starting a stopped container
         container = get_container_by_domain(host) if host else None
         if not container:
@@ -611,19 +611,19 @@ async def start_container(vmid: str, kind: str = "lxc", host: str = None) -> boo
                 if str(c['vmid']) == str(vmid):
                     container = c
                     break
-        
+
         if container:
             update_activity(container)
             logger.info(f"VMID {vmid}: Activity recorded at container start")
-        
+
         return True
-        
+
     except Exception as e:
         error_msg = str(e)
         logger.error(f"VMID {vmid}: Failed to start container: {error_msg}")
-        
+
         record_container_failure(vmid)
-        
+
         if host:
             if "Connection" in error_msg or "timeout" in error_msg.lower():
                 await emit_status_event(host, f"Cannot connect to Proxmox API at {pve_host}:8006", "error")
@@ -631,17 +631,17 @@ async def start_container(vmid: str, kind: str = "lxc", host: str = None) -> boo
                 await emit_status_event(host, "Proxmox authentication failed - check API token", "error")
             else:
                 await emit_status_event(host, f"Failed to start container: {error_msg}", "error")
-        
+
         return False
 
 async def shutdown_container(vmid: str, kind: str = "lxc", stop_mode: str = "shutdown") -> bool:
     """Shutdown a container"""
     node = config_proxmox['node']
     pve_host = config_proxmox['host']
-    
+
     url = f"https://{pve_host}:8006/api2/json/nodes/{node}/{kind}/{vmid}/status/{stop_mode}"
     client = await get_proxmox_client()
-    
+
     try:
         resp = await client.post(url, headers=get_proxmox_headers(), timeout=30)
         resp.raise_for_status()
@@ -656,10 +656,10 @@ async def check_and_shutdown_idle():
     """Background task with enhanced error handling (FIX 6)"""
     global last_monitor_run, monitor_error_count
     logger.info("🔍 Starting idle container monitor...")
-    
+
     consecutive_errors = 0
     backoff_time = MONITOR_BASE_BACKOFF
-    
+
     while True:
         try:
             if consecutive_errors >= MONITOR_MAX_CONSECUTIVE_ERRORS:
@@ -669,7 +669,7 @@ async def check_and_shutdown_idle():
                 )
                 await asyncio.sleep(3600)
                 continue
-            
+
             if consecutive_errors > 0:
                 logger.warning(
                     f"Monitor had {consecutive_errors} consecutive error(s). "
@@ -678,20 +678,20 @@ async def check_and_shutdown_idle():
                 await asyncio.sleep(backoff_time)
             else:
                 await asyncio.sleep(60)
-            
+
             now = datetime.now()
-            
+
             await cleanup_old_status_events()
-            
+
             for container in config.get('containers', []):
                 try:
                     vmid = str(container['vmid'])
                     kind = container.get('kind', 'lxc')
                     idle_minutes = container.get('idle_minutes', config.get('global', {}).get('idle_minutes', 10))
                     last_activity = container.get('last_activity')
-                    
+
                     is_running = await check_container_status(vmid, kind)
-                    
+
                     if not is_running:
                         if last_activity is not None:
                             services = ', '.join([get_display_name(s.get('domain', s.get('name', '?'))) for s in container.get('services', [])])
@@ -700,25 +700,25 @@ async def check_and_shutdown_idle():
                             # Save state after resetting activity
                             save_activity_state()
                         continue
-                    
+
                     if last_activity is None:
                         if DEBUG_MODE:
                             logger.debug(f"VMID {vmid}: No activity recorded yet, skipping idle check")
                         continue
-                    
+
                     idle_duration = now - last_activity
                     idle_threshold = timedelta(minutes=idle_minutes)
                     idle_seconds = idle_duration.total_seconds()
                     idle_mins = idle_seconds / 60
-                    
+
                     if DEBUG_MODE:
                         logger.debug(f"VMID {vmid}: Idle for {idle_mins:.1f} min (threshold: {idle_minutes} min)")
-                    
+
                     if idle_duration >= idle_threshold:
                         services = ', '.join([get_display_name(s.get('domain', s.get('name', '?'))) for s in container.get('services', [])])
                         logger.info(f"VMID {vmid}: Container idle for {idle_mins:.1f} minutes (threshold: {idle_minutes} min)")
                         logger.info(f"VMID {vmid}: Shutting down [{services}]")
-                        
+
                         success = await shutdown_container(vmid, kind, container.get('stop_mode', 'shutdown'))
                         if success:
                             logger.info(f"VMID {vmid}: ✓ Successfully shut down")
@@ -727,35 +727,35 @@ async def check_and_shutdown_idle():
                             save_activity_state()
                         else:
                             logger.error(f"VMID {vmid}: ✗ Failed to shut down")
-                
+
                 except Exception as e:
                     logger.error(f"VMID {container.get('vmid', '?')}: Error processing container: {e}", exc_info=DEBUG_MODE)
                     continue
-            
+
             if consecutive_errors > 0:
                 logger.info(f"✓ Monitor recovered after {consecutive_errors} error(s)")
-            
+
             consecutive_errors = 0
             backoff_time = MONITOR_BASE_BACKOFF
             last_monitor_run = datetime.now()
             monitor_error_count = 0
-        
+
         except asyncio.CancelledError:
             logger.info("Idle monitor task cancelled, shutting down gracefully")
             save_activity_state()
             break
-        
+
         except Exception as e:
             consecutive_errors += 1
             monitor_error_count = consecutive_errors
-            
+
             backoff_time = min(MONITOR_BASE_BACKOFF * (2 ** (consecutive_errors - 1)), MONITOR_MAX_BACKOFF)
-            
+
             logger.error(
                 f"⚠️ Error in idle monitor loop (consecutive error #{consecutive_errors}): {e}",
                 exc_info=DEBUG_MODE
             )
-            
+
             if consecutive_errors == 3:
                 logger.warning(f"⚠️ Monitor has failed {consecutive_errors} times consecutively. Will retry with backoff.")
             elif consecutive_errors == 5:
@@ -767,7 +767,7 @@ async def check_and_shutdown_idle():
 async def starting_page(request: Request):
     """Starting page with smart state machine SSE + time-aware"""
     host = request.headers.get('x-forwarded-host') or request.headers.get('host') or request.query_params.get('host', 'unknown')
-    
+
     html = f'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -914,11 +914,11 @@ async def starting_page(request: Request):
 
         function connectSSE() {{
             eventSource = new EventSource(`/status-stream?host=${{encodeURIComponent(host)}}`);
-            
+
             eventSource.onmessage = (event) => {{
                 try {{
                     const data = JSON.parse(event.data);
-                    
+
                     // Always update timer if elapsed is provided
                     if (data.elapsed !== undefined) {{
                         updateTimer(data.elapsed);
@@ -942,7 +942,7 @@ async def starting_page(request: Request):
                     if (msg && msg.trim()) {{
                         updateStatus(msg);
                     }}
-                    
+
                 }} catch (e) {{
                     console.error("SSE parse error:", e);
                 }}
@@ -997,7 +997,7 @@ async def starting_page(request: Request):
     </script>
 </body>
 </html>'''
-    
+
     return Response(
         content=html,
         media_type="text/html",
@@ -1013,16 +1013,16 @@ async def starting_page(request: Request):
 async def status_stream(host: str):
     """Server-Sent Events stream for status updates with elapsed time"""
     display_name = get_display_name(host)
-    
+
     async def event_generator():
         try:
             yield f"data: {{'message': 'Connected to status stream', 'level': 'info'}}\n\n"
-            
+
             last_sent_count = 0
-            
+
             container = get_container_by_domain(host)
             vmid = str(container['vmid']) if container else None
-            
+
             while True:
                 async with status_lock:
                     if host in status_events:
@@ -1039,21 +1039,21 @@ async def status_stream(host: str):
                                 yield f"data: {json.dumps(event)}\n\n"
                         last_sent_count = len(events)
                         status_events[host]["last_access"] = datetime.now()
-                
+
                 if vmid and vmid in container_start_times:
                     start_time = container_start_times[vmid]
                     elapsed = int((datetime.now() - start_time).total_seconds())
                     timer_event = {'elapsed': elapsed, 'level': 'timer', 'message': ''}
                     yield f"data: {json.dumps(timer_event)}\n\n"
-                
+
                 await asyncio.sleep(1)
-        
+
         except asyncio.CancelledError:
             logger.info(f"Status stream closed for {display_name}")
             raise
         finally:
             pass
-    
+
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
@@ -1081,7 +1081,7 @@ async def health_detailed():
                 monitor_status = "stale"
         else:
             monitor_status = "initializing"
-        
+
         return {
             "status": "healthy",
             "proxmox_connection": "ok",
@@ -1105,129 +1105,129 @@ async def proxy_ws(websocket: WebSocket, full_path: str):
     host = websocket.headers.get('x-forwarded-host') or websocket.headers.get('host')
     display_name = get_display_name(host)
     backend_url = HOST_MAP.get(host)
-    
+
     if not backend_url:
         await websocket.accept()
         await websocket.close(code=1008, reason="Unknown host")
         return
-    
+
     # Preserve query string for Socket.IO and other WebSocket endpoints
     query_string = websocket.scope.get('query_string', b'').decode()
     full_url_path = f"/{full_path}" + (f"?{query_string}" if query_string else "")
     ws_url = backend_url.replace('http://', 'ws://').replace('https://', 'wss://') + full_url_path
-    
+
     backend_ws = None
     client_closed = False
     backend_closed = False
-    
+
     try:
         # Check container status BEFORE accepting WebSocket
         container = get_container_by_domain(host)
-        
+
         if container:
             vmid = str(container['vmid'])
             kind = container.get('kind', 'lxc')
-            
+
             # Check if container is running
             is_running = await check_container_status(vmid, kind)
-            
+
             if not is_running:
                 # Container is stopped - start it
                 logger.info(f"VMID {vmid}: WebSocket request to stopped container for {display_name}, starting...")
-                
+
                 if vmid not in container_locks:
                     container_locks[vmid] = asyncio.Lock()
-                
+
                 async with container_locks[vmid]:
                     # Double-check after acquiring lock
                     is_running = await check_container_status(vmid, kind)
-                    
+
                     if not is_running:
                         if check_circuit_breaker(vmid):
                             logger.warning(f"VMID {vmid}: Circuit breaker is OPEN for WebSocket request")
                             await websocket.accept()
                             await websocket.close(code=1011, reason="Service temporarily unavailable")
                             return
-                        
+
                         # Start the container
                         success = await start_container(vmid, kind, host)
-                        
+
                         if not success:
                             logger.error(f"VMID {vmid}: Failed to start container for WebSocket connection")
                             await websocket.accept()
                             await websocket.close(code=1011, reason="Failed to start service")
                             return
-            
+
             # Check if container just started (within last 2 minutes)
             if vmid in container_start_times:
                 start_time = container_start_times[vmid]
                 time_since_start = (datetime.now() - start_time).total_seconds()
-                
+
                 # If container started recently, wait for service to be ready
                 if time_since_start < 120:  # 2 minutes
                     logger.info(f"VMID {vmid}: Container recently started ({time_since_start:.0f}s ago), waiting for service readiness...")
                     service_ready = False
                     max_wait = 120 - int(time_since_start)  # Wait up to 2 minutes total from start
                     wait_attempts = max(1, max_wait // 2)
-                    
+
                     for attempt in range(wait_attempts):
                         await asyncio.sleep(2)
-                        
+
                         # Try HTTP health check
                         try:
                             async with httpx.AsyncClient(timeout=2.0, verify=False) as test_client:
                                 test_response = await test_client.get(f"{backend_url}/")
-                            
+
                             if test_response.status_code < 500:
                                 service_ready = True
                                 logger.info(f"VMID {vmid}: Service ready for WebSocket after {time_since_start + (attempt + 1) * 2:.0f}s")
                                 break
-                        
+
                         except Exception:
                             if DEBUG_MODE and attempt % 10 == 0:
                                 logger.debug(f"VMID {vmid}: Service not ready (attempt {attempt + 1}/{wait_attempts})")
                             continue
-                    
+
                     if not service_ready:
                         logger.warning(f"VMID {vmid}: Service not ready after waiting, WebSocket may fail")
-        
+
         # Accept WebSocket connection
         await websocket.accept()
-        
+
         # Now attempt to connect to backend with retries
         max_retries = 3
         retry_delay = 2
         connection_successful = False
-        
+
         for retry in range(max_retries):
             try:
                 # Forward important headers
                 extra_headers = {}
-                
+
                 if 'cookie' in websocket.headers:
                     extra_headers['Cookie'] = websocket.headers['cookie']
-                
+
                 if 'authorization' in websocket.headers:
                     extra_headers['Authorization'] = websocket.headers['authorization']
-                
+
                 if 'origin' in websocket.headers:
                     extra_headers['Origin'] = websocket.headers['origin']
-                
+
                 if 'user-agent' in websocket.headers:
                     extra_headers['User-Agent'] = websocket.headers['user-agent']
-                
+
                 if DEBUG_MODE:
                     logger.debug(f"Forwarding headers to WebSocket backend: {list(extra_headers.keys())}")
-                
+
                 async with websockets.connect(ws_url, extra_headers=extra_headers) as backend_ws:
                     # Connection successful
                     connection_successful = True
-                    
+
                     if container:
                         update_activity(container)
-                    
+
                     logger.info(f"connection open")
-                    
+
                     async def to_backend():
                         nonlocal client_closed
                         try:
@@ -1253,7 +1253,7 @@ async def proxy_ws(websocket: WebSocket, full_path: str):
                         except Exception:
                             client_closed = True
                             return
-                    
+
                     async def to_client():
                         nonlocal backend_closed
                         try:
@@ -1274,12 +1274,12 @@ async def proxy_ws(websocket: WebSocket, full_path: str):
                         except Exception:
                             backend_closed = True
                             return
-                    
+
                     await asyncio.gather(to_backend(), to_client())
-                    
+
                     # Connection completed successfully, break retry loop
                     break
-            
+
             except (OSError, ConnectionRefusedError, websockets.exceptions.WebSocketException) as e:
                 if retry < max_retries - 1:
                     logger.warning(f"WebSocket connection attempt {retry + 1} failed for {display_name}: {e}, retrying in {retry_delay}s...")
@@ -1288,13 +1288,13 @@ async def proxy_ws(websocket: WebSocket, full_path: str):
                     logger.error(f"WebSocket proxy error for {display_name} after {max_retries} attempts: {e}")
                     if DEBUG_MODE:
                         logger.error(f"Traceback: {traceback.format_exc()}")
-            
+
             except Exception as e:
                 logger.error(f"WebSocket proxy error for {display_name}: {e}")
                 if DEBUG_MODE:
                     logger.error(f"Traceback: {traceback.format_exc()}")
                 break
-    
+
     finally:
         logger.info(f"WebSocket cleanup completed for {display_name}")
 
@@ -1304,40 +1304,40 @@ async def proxy_http(full_path: str, request: Request):
     request_id = generate_request_id()
     request_id_var.set(request_id)
     start_time = time.time()
-    
+
     host = request.headers.get('x-forwarded-host') or request.headers.get('host')
-    
+
     if not host:
         log_request(request_id, "❌ REJECTED: Missing host header")
         return Response(content="Missing host header", status_code=400)
-    
+
     backend_url = HOST_MAP.get(host)
-    
+
     if not backend_url:
         log_request(request_id, f"❌ REJECTED: Unknown host '{host}'")
         return Response(content=f"Unknown host: {host}", status_code=404)
-    
+
     client_ip = request.headers.get('x-forwarded-for', request.headers.get('x-real-ip', request.client.host if request.client else 'unknown'))
     user_agent = request.headers.get('user-agent', 'unknown')[:50]
     request_method = request.method
     request_path = full_path or '/'
     display_name = get_display_name(host)
-    
+
     log_request(
         request_id,
         f"📨 RECEIVED: {request_method} {display_name}{request_path} from {client_ip} | UA: {user_agent}"
     )
-    
+
     is_health_check = full_path.startswith('/wake') or 'health' in full_path.lower() or full_path == '/starting' or full_path.startswith('/status-stream')
-    
+
     if is_health_check:
         log_request(request_id, "🔍 TYPE: Health check/internal endpoint - skipping wake logic")
-    
+
     url = f"{backend_url}/{full_path}"
-    
+
     try:
         log_request(request_id, f"🔌 ATTEMPTING: Direct backend connection to {backend_url}")
-        
+
         async with httpx.AsyncClient() as client:
             resp = await client.request(
                 request.method,
@@ -1348,98 +1348,113 @@ async def proxy_http(full_path: str, request: Request):
                 timeout=5.0,
                 follow_redirects=True
             )
-            
+
             log_request(request_id, f"✅ SUCCESS: Backend responded with {resp.status_code}")
-            
+
             if resp.status_code < 500 and not is_health_check:
                 container = get_container_by_domain(host)
                 if container:
                     vmid = container['vmid']
                     log_request(request_id, f"📝 ACTION: Updated activity for VMID {vmid}")
                     update_activity(container)
-            
+
             elapsed = time.time() - start_time
             log_request(request_id, f"🏁 COMPLETED: Proxied successfully in {elapsed:.2f}s")
-            
+
+            # Copiar headers del backend y limpiar los que ya no son válidos
+            safe_headers = dict(resp.headers)
+
+            for h in [
+                "content-encoding",
+                "Content-Encoding",
+                "transfer-encoding",
+                "Transfer-Encoding",
+                "content-length",
+                "Content-Length",
+                "connection",
+                "Connection",
+            ]:
+                safe_headers.pop(h, None)
+
             return StreamingResponse(
-                resp.aiter_bytes(),
+                resp.aiter_bytes(),          # cuerpo ya decodificado por httpx
                 status_code=resp.status_code,
-                headers=resp.headers
+                headers=safe_headers         # headers saneados
             )
-    
+
     except (httpx.ConnectError, httpx.TimeoutException, httpx.ConnectTimeout) as e:
         log_request(request_id, f"⚠️ CONNECTION FAILED: {type(e).__name__} - Backend not available")
         logger.info(f"Backend not available for {display_name}, checking if container is up")
-        
+
         container = get_container_by_domain(host)
-        
+
         if not container:
             log_request(request_id, "❌ FATAL: No container mapping found")
             elapsed = time.time() - start_time
             log_request(request_id, f"🏁 ABORTED: Service unavailable in {elapsed:.2f}s")
             return Response(content=f"Service unavailable: {host}", status_code=503)
-        
+
         vmid = str(container['vmid'])
         kind = container.get('kind', 'lxc')
-        
+
         log_request(request_id, f"🔍 CHECKING: Container VMID {vmid} status via Proxmox API")
         is_running = await check_container_status(vmid, kind)
-        
+
         if not is_running:
             log_request(request_id, f"🛑 STATUS: Container VMID {vmid} is found STOPPED")
-            
+
             if vmid not in container_locks:
                 container_locks[vmid] = asyncio.Lock()
-            
+
             lock = container_locks[vmid]
             lock_acquired = not lock.locked()
-            
+
             if lock_acquired:
                 async with lock:
                     is_running = await check_container_status(vmid, kind)
-                    
+
                     if not is_running:
                         if check_circuit_breaker(vmid):
                             log_request(request_id, f"🔴 CIRCUIT BREAKER: VMID {vmid} is in OPEN state - refusing to start")
                             logger.warning(f"VMID {vmid}: Circuit breaker is OPEN, refusing to start container")
                             await emit_status_event(host, f"Container {vmid} in failure state, not retrying yet", "error")
-                            
+
                             elapsed = time.time() - start_time
                             log_request(request_id, f"🏁 BLOCKED: Circuit breaker prevented start in {elapsed:.2f}s")
                             return Response(content=f"Failed to start service: {host}", status_code=503)
-                        
+
                         log_request(request_id, f"🚀 ACTION: Sending START command to VMID {vmid} via Proxmox API")
                         logger.info(
                             f"VMID {vmid}: Starting container for {display_name} "
                             f"[Triggered by: {client_ip} | {request_method} {request_path} | REQ-{request_id}]"
                         )
-                        
+
                         await emit_status_event(host, f"Container {vmid} is stopped, starting now...", "info", 0)
-                        
+
                         success = await start_container(vmid, kind, host)
-                        
+
                         if not success:
                             log_request(request_id, f"❌ START FAILED: VMID {vmid} failed to start")
                             logger.error(f"VMID {vmid}: Failed to start container")
                             await emit_status_event(host, f"Failed to start container {vmid}", "error")
-                            
+
                             elapsed = time.time() - start_time
                             log_request(request_id, f"🏁 FAILED: Start command failed in {elapsed:.2f}s")
                             return Response(content=f"Failed to start service: {host}", status_code=503)
-                        
+
                         log_request(request_id, f"✅ START SUCCESS: VMID {vmid} start command sent successfully")
                     else:
                         log_request(request_id, f"ℹ️ RACE CONDITION: VMID {vmid} was started by another request while we waited")
             else:
                 log_request(request_id, f"⏳ LOCK: Another request holds the lock for VMID {vmid} - waiting/observing")
                 await emit_status_event(host, "Container start already in progress...", "info")
-            
+
             log_request(request_id, f"📄 RESPONSE: Serving starting page (503 with Retry-After: 30)")
             starting_response = await starting_page(request)
-            
+
             elapsed = time.time() - start_time
             log_request(request_id, f"🏁 COMPLETED: Starting page served in {elapsed:.2f}s")
-            
+
             return Response(
                 content=starting_response.body,
                 media_type="text/html",
@@ -1449,25 +1464,25 @@ async def proxy_http(full_path: str, request: Request):
         else:
             log_request(request_id, f"🟢 STATUS: Container VMID {vmid} is RUNNING but service not ready yet")
             logger.info(f"VMID {vmid}: Container running, waiting for service to be ready")
-            
+
             if vmid not in container_start_times:
                 container_start_times[vmid] = datetime.now()
                 log_request(request_id, f"⏱️ TIMER: Started tracking container startup time for VMID {vmid}")
             else:
                 start_time_age = (datetime.now() - container_start_times[vmid]).total_seconds()
                 log_request(request_id, f"⏱️ TIMER: Container VMID {vmid} has been starting for {start_time_age:.0f}s")
-            
+
             start_time_obj = container_start_times[vmid]
             elapsed_seconds = int((datetime.now() - start_time_obj).total_seconds())
-            
+
             await emit_status_event(host, "Container is running, waiting for service to be ready...", "info", elapsed_seconds)
-            
+
             log_request(request_id, f"📄 RESPONSE: Serving starting page - service initializing")
             starting_response = await starting_page(request)
-            
+
             elapsed = time.time() - start_time
             log_request(request_id, f"🏁 COMPLETED: Starting page served in {elapsed:.2f}s")
-            
+
             return Response(
                 content=starting_response.body,
                 media_type="text/html",
@@ -1477,15 +1492,15 @@ async def proxy_http(full_path: str, request: Request):
                     "Retry-After": "30"
                 }
             )
-    
+
     except Exception as ex:
         log_request(request_id, f"💥 EXCEPTION: Unexpected error - {type(ex).__name__}: {str(ex)}")
         display_name = get_display_name(host)
         logger.error(f"Unexpected proxy error for {display_name}: {ex}")
-        
+
         elapsed = time.time() - start_time
         log_request(request_id, f"🏁 ERROR: Request failed with exception in {elapsed:.2f}s")
-        
+
         return Response(content=f"Service error: {host}", status_code=500)
 
 
@@ -1493,15 +1508,15 @@ async def proxy_http(full_path: str, request: Request):
 async def wake_service_by_name(service: str):
     """Wake a specific service by name"""
     container = find_container_by_service(service)
-    
+
     if not container:
         return Response(content="Unknown service", status_code=404)
-    
+
     vmid = str(container['vmid'])
     kind = container.get('kind', 'lxc')
-    
+
     is_running = await check_container_status(vmid, kind)
-    
+
     if is_running:
         update_activity(container)
         return Response(status_code=200, headers={"X-Container-Ready": "true"})
@@ -1518,18 +1533,18 @@ async def wake_service_by_name(service: str):
     # query_string = websocket.scope.get('query_string', b'').decode()
     # full_url_path = f"/{full_path}" + (f"?{query_string}" if query_string else "")
     # ws_url = backend_url.replace('http://', 'ws://').replace('https://', 'wss://') + full_url_path
-    
+
     await websocket.accept()
     backend_ws = None
     client_closed = False
     backend_closed = False
-    
+
     try:
         async with websockets.connect(ws_url) as backend_ws:
             container = get_container_by_domain(host)
             if container:
                 update_activity(container)
-            
+
             async def to_backend():
                 nonlocal client_closed
                 try:
@@ -1555,7 +1570,7 @@ async def wake_service_by_name(service: str):
                 except Exception:
                     client_closed = True
                     return
-            
+
             async def to_client():
                 nonlocal backend_closed
                 try:
@@ -1576,13 +1591,13 @@ async def wake_service_by_name(service: str):
                 except Exception:
                     backend_closed = True
                     return
-            
+
             await asyncio.gather(to_backend(), to_client())
-    
+
     except Exception as e:
         logger.debug(f"WebSocket proxy error for {display_name}: {e}")
         logger.error(f"Traceback: {traceback.format_exc()}")
-        
+
     finally:
         if backend_ws and not backend_ws.closed:
             try:
@@ -1595,14 +1610,14 @@ async def wake_service_by_name(service: str):
 @app.on_event("startup")
 async def startup_event():
     """Start background tasks on startup"""
-    
+
     # Suppress httpx logs AFTER httpx is loaded (FIX 19)
     if not DEBUG_MODE:
-        for logger_name in ['httpx', 'httpcore', 'httpcore.http11', 'httpcore.connection', 
+        for logger_name in ['httpx', 'httpcore', 'httpcore.http11', 'httpcore.connection',
                             'httpcore._async', 'httpcore._sync', 'hpack']:
             logging.getLogger(logger_name).setLevel(logging.WARNING)
         logger.info("✓ Suppressed httpx verbose logging")
-    
+
     task = asyncio.create_task(check_and_shutdown_idle())
     background_tasks.append(task)
     logger.info("✓ Application started - idle monitoring active")
@@ -1611,13 +1626,13 @@ async def startup_event():
 async def shutdown_event():
     """Cleanup on shutdown"""
     logger.info("Shutting down background tasks...")
-    
+
     save_activity_state()
-    
+
     for task in background_tasks:
         task.cancel()
     await asyncio.gather(*background_tasks, return_exceptions=True)
-    
+
     global proxmox_client
     if proxmox_client:
         await proxmox_client.aclose()
